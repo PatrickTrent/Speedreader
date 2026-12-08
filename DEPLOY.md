@@ -34,7 +34,7 @@ A timer (hourly, and it does not keep the process alive by itself) deletes free-
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `OPENROUTER_API_KEY` | yes, for summaries | OpenRouter key (secret `openrouter-api-key`). Model `google/gemini-2.5-flash`, override with `OPENROUTER_MODEL`. Read only on the server. It is not injected into the client bundle. |
+| `OPENROUTER_API_KEY` | yes, for summaries | OpenRouter key (secret `openrouter-api-key`). Default model `google/gemini-2.5-flash-lite` (the old default `google/gemini-2.5-flash` was not in the OpenRouter model list on 8 Dec 2026 and had no endpoints); override with `OPENROUTER_MODEL`. Read only on the server. It is not injected into the client bundle. |
 | `STRIPE_SECRET_KEY` | yes, for checkout | Stripe secret key (`sk_live_...` or `sk_test_...`). |
 | `STRIPE_WEBHOOK_SECRET` | yes, for the webhook | Signing secret for `POST /api/stripe-webhook` (`whsec_...`). |
 | `STRIPE_PRICE_STARTER` | yes, for the €0,99 pack | Stripe Price id for Starter: 5 credits. |
