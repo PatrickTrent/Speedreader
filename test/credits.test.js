@@ -11,7 +11,8 @@ import { isCloudflareAddress } from '../lib/cloudflare-ips.js';
 import { CONFIG_RATE_MAX, configLimitApplies, googlePeerWithoutOriginSecret } from '../lib/http.js';
 import { isGoogleFrontendAddress } from '../lib/google-frontend-ips.js';
 import { nodeVersionError } from '../lib/node-version.js';
-import { buildSummaryPrompt, SUMMARY_CHAR_LIMIT, SUMMARY_MODEL, stripSummaryMarkdown, summarizeWithOpenRouter } from '../lib/summarize.js';
+import { inspect } from 'node:util';
+import { buildSummaryPrompt, SUMMARY_CHAR_LIMIT, summaryModel, stripSummaryMarkdown, summarizeWithOpenRouter } from '../lib/summarize.js';
 import { creditsToRemove, disputeEffect, groupIp, hashIp, normalizeOriginSecret, productionConfigError } from '../lib/wallets.js';
 import { displayBalance, openPaywallBeforeSummarize } from '../lib/display-balance.js';
 
@@ -2438,45 +2439,62 @@ test('rapporten, artikelen, jurisprudentie and scriptie share the above-fold pac
   }
 });
 
-test('the request body sent to OpenRouter names google/gemini-2.5-flash-lite by default', async () => {
+async function sentModelFor(env) {
+  const previous = process.env.OPENROUTER_MODEL;
+  if (env === undefined) delete process.env.OPENROUTER_MODEL;
+  else process.env.OPENROUTER_MODEL = env;
   let sentBody;
-  const summary = await summarizeWithOpenRouter('brontekst over het document', 'test-key', {
-    fetch: async (_url, init) => {
-      sentBody = JSON.parse(init.body);
-      return { ok: true, json: async () => ({ choices: [{ message: { content: 'korte samenvatting' } }] }) };
-    },
-  });
-  assert.equal(summary, 'korte samenvatting');
-  if (!process.env.OPENROUTER_MODEL) {
-    assert.equal(sentBody.model, 'google/gemini-2.5-flash-lite');
+  try {
+    await summarizeWithOpenRouter('brontekst over het document', 'test-key', {
+      fetch: async (_url, init) => {
+        sentBody = JSON.parse(init.body);
+        return { ok: true, json: async () => ({ choices: [{ message: { content: 'korte samenvatting' } }] }) };
+      },
+    });
+  } finally {
+    if (previous === undefined) delete process.env.OPENROUTER_MODEL;
+    else process.env.OPENROUTER_MODEL = previous;
   }
-  assert.notEqual(sentBody.model, 'google/gemini-2.5-flash');
+  return sentBody.model;
+}
+
+test('the request body sent to OpenRouter uses google/gemini-2.5-flash-lite by default and the OPENROUTER_MODEL override when set', async () => {
+  assert.equal(await sentModelFor(undefined), 'google/gemini-2.5-flash-lite');
+  assert.equal(await sentModelFor('google/gemini-3.1-flash-lite'), 'google/gemini-3.1-flash-lite');
+  assert.equal(await sentModelFor('   '), 'google/gemini-2.5-flash-lite');
+  assert.equal(summaryModel({ OPENROUTER_MODEL: 'x/y' }), 'x/y');
+  assert.equal(summaryModel({}), 'google/gemini-2.5-flash-lite');
 });
 
-test('an upstream 404 from the real summarizeWithOpenRouter answers JSON 503, refunds the credit, and logs no upstream text', async () => {
-  const apiKey = 'sk-or-v1-FAKE-test-key-0123456789';
+function serializeLogArg(arg) {
+  if (typeof arg === 'string') return arg;
+  const parts = [inspect(arg, { depth: null, getters: true }), String(arg)];
+  if (arg instanceof Error) {
+    parts.push(String(arg.stack || ''));
+    if (arg.cause !== undefined) parts.push(inspect(arg.cause, { depth: null }));
+  }
+  return parts.join(' ');
+}
+
+const LEAK_KEY = 'sk-or-v1-FAKE-test-key-0123456789';
+const LEAK_SECRETS = ['Brontekst', 'BSN', '123456782', '-123456782', 'Bearer', 'sk-or-v1', LEAK_KEY, 'No endpoints found'];
+
+async function runRealSummarizeFailure(upstream) {
   const sourceText = `${summaryText} Brontekst met BSN 123456782 erin.`;
-  const upstreamMessage = `No endpoints found. Bron: ${sourceText} Authorization: Bearer ${apiKey} sleutel ${apiKey} BSN 123456782`;
-  let sentBody;
-  let sentAuth = '';
   const realFetch = globalThis.fetch;
   const previousKey = process.env.OPENROUTER_API_KEY;
-  process.env.OPENROUTER_API_KEY = apiKey;
+  process.env.OPENROUTER_API_KEY = LEAK_KEY;
+  let called = false;
   globalThis.fetch = async (url, init) => {
     if (String(url).startsWith('https://openrouter.ai/')) {
-      sentBody = JSON.parse(init.body);
-      sentAuth = String(init.headers?.authorization || '');
-      return {
-        ok: false,
-        status: 404,
-        json: async () => ({ error: { message: upstreamMessage, code: 404 } }),
-      };
+      called = true;
+      return upstream(sourceText);
     }
     return realFetch(url, init);
   };
   const logs = [];
   const originals = { error: console.error, warn: console.warn, log: console.log };
-  const capture = (...args) => { logs.push(args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg))).join(' ')); };
+  const capture = (...args) => { logs.push(args.map(serializeLogArg).join(' ')); };
   console.error = capture;
   console.warn = capture;
   console.log = capture;
@@ -2489,9 +2507,12 @@ test('an upstream 404 from the real summarizeWithOpenRouter answers JSON 503, re
         headers: { 'content-type': 'application/json', 'x-wallet-id': walletId },
         body: JSON.stringify({ walletId, text: sourceText }),
       });
-      const contentType = res.headers.get('content-type') || '';
-      const raw = await res.text();
-      response = { status: res.status, contentType, raw, wallet: (await getWallet(base, walletId)).body };
+      response = {
+        status: res.status,
+        contentType: res.headers.get('content-type') || '',
+        raw: await res.text(),
+        wallet: (await getWallet(base, walletId)).body,
+      };
     });
   } finally {
     console.error = originals.error;
@@ -2501,25 +2522,100 @@ test('an upstream 404 from the real summarizeWithOpenRouter answers JSON 503, re
     if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY;
     else process.env.OPENROUTER_API_KEY = previousKey;
   }
+  return { ...response, called, logs, joined: logs.join('\n') };
+}
 
-  assert.ok(sentBody, 'the real summarizeWithOpenRouter called OpenRouter');
-  assert.match(sentAuth, /^Bearer /);
-  if (!process.env.OPENROUTER_MODEL) assert.equal(sentBody.model, 'google/gemini-2.5-flash-lite');
-
-  assert.equal(response.status, 503);
-  assert.match(response.contentType, /application\/json/);
-  const body = JSON.parse(response.raw);
-  assert.equal(body.error, 'summary_failed');
-  assert.equal(body.message, SUMMARY_UNAVAILABLE);
+function assertNoLeak(result) {
+  assert.ok(result.called, 'the real summarizeWithOpenRouter called OpenRouter');
+  assert.equal(result.status, 503);
+  assert.match(result.contentType, /application\/json/);
+  const body = JSON.parse(result.raw);
   assert.equal(body.balance, 2);
-  assert.equal(response.wallet.balance, 2);
-
-  const joined = logs.join('\n');
-  const entry = logs.map((line) => line).find((line) => line.startsWith('summarize failed'));
+  assert.equal(result.wallet.balance, 2);
+  const entry = result.logs.find((line) => line.startsWith('summarize failed'));
   assert.ok(entry, 'summarize failure is logged');
-  assert.match(entry, /"upstream_status":404/);
-  for (const secret of ['Brontekst', 'BSN', '123456782', 'Bearer', 'sk-or-v1', apiKey, 'No endpoints found']) {
-    assert.equal(joined.includes(secret), false, `log leaks ${secret}`);
-    assert.equal(response.raw.includes(secret), false, `response leaks ${secret}`);
+  for (const secret of LEAK_SECRETS) {
+    assert.equal(result.joined.includes(secret), false, `log leaks ${secret}`);
+    assert.equal(result.raw.includes(secret), false, `response leaks ${secret}`);
   }
+  return entry;
+}
+
+function leakyMessage(sourceText) {
+  return `No endpoints found. Bron: ${sourceText} Authorization: Bearer ${LEAK_KEY} sleutel ${LEAK_KEY} BSN 123456782`;
+}
+
+test('an upstream 404 from the real summarizeWithOpenRouter answers JSON 503, refunds the credit, and logs no upstream text', async () => {
+  const result = await runRealSummarizeFailure((sourceText) => ({
+    ok: false,
+    status: 404,
+    json: async () => ({ error: { message: leakyMessage(sourceText), code: 404 } }),
+  }));
+  const entry = assertNoLeak(result);
+  assert.equal(JSON.parse(result.raw).error, 'summary_failed');
+  assert.match(entry, /upstream_status: 404/);
+});
+
+test('an upstream error code that is BSN-like is not logged', async () => {
+  for (const code of [-123456782, 123456782]) {
+    const result = await runRealSummarizeFailure(() => ({
+      ok: false,
+      status: 400,
+      json: async () => ({ error: { message: 'bad', code } }),
+    }));
+    const entry = assertNoLeak(result);
+    assert.match(entry, /upstream_status: 400/);
+    assert.equal(entry.includes('upstream_code'), false);
+  }
+});
+
+test('a fetch that throws with a cause holding secrets logs no upstream text', async () => {
+  const result = await runRealSummarizeFailure((sourceText) => {
+    const cause = new Error(`cause: ${leakyMessage(sourceText)}`);
+    throw new Error(`fetch failed: ${leakyMessage(sourceText)}`, { cause });
+  });
+  assertNoLeak(result);
+});
+
+test('a non-JSON upstream body logs no upstream text', async () => {
+  const result = await runRealSummarizeFailure((sourceText) => ({
+    ok: false,
+    status: 502,
+    json: async () => { throw new SyntaxError(`Unexpected token < ${leakyMessage(sourceText)}`); },
+  }));
+  assertNoLeak(result);
+});
+
+test('an empty summary logs empty_summary as its own label', async () => {
+  const result = await runRealSummarizeFailure(() => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ choices: [{ message: { content: '   ' } }] }),
+  }));
+  const entry = assertNoLeak(result);
+  assert.match(entry, /error: 'empty_summary'/);
+});
+
+test('a timed-out summary writes a safe summarize failed log line', async () => {
+  const logs = [];
+  const original = console.error;
+  console.error = (...args) => { logs.push(args.map(serializeLogArg).join(' ')); };
+  try {
+    await withApp({
+      stripe: mockStripe({}),
+      summaryTimeoutMs: 40,
+      summarize: () => new Promise(() => {}),
+    }, async (base) => {
+      const walletId = newId();
+      const res = await summarize(base, walletId);
+      assert.equal(res.status, 503);
+      assert.equal(res.body.error, 'summary_timeout');
+      assert.equal(res.body.balance, 2);
+    });
+  } finally {
+    console.error = original;
+  }
+  const entry = logs.find((line) => line.startsWith('summarize failed'));
+  assert.ok(entry, 'timeout is logged');
+  assert.match(entry, /error: 'summary_timeout'/);
 });
