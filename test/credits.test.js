@@ -11,7 +11,7 @@ import { isCloudflareAddress } from '../lib/cloudflare-ips.js';
 import { CONFIG_RATE_MAX, configLimitApplies, googlePeerWithoutOriginSecret } from '../lib/http.js';
 import { isGoogleFrontendAddress } from '../lib/google-frontend-ips.js';
 import { nodeVersionError } from '../lib/node-version.js';
-import { buildSummaryPrompt, SUMMARY_CHAR_LIMIT, stripSummaryMarkdown, summarizeWithOpenRouter } from '../lib/summarize.js';
+import { buildSummaryPrompt, SUMMARY_CHAR_LIMIT, SUMMARY_MODEL, stripSummaryMarkdown, summarizeWithOpenRouter } from '../lib/summarize.js';
 import { creditsToRemove, disputeEffect, groupIp, hashIp, normalizeOriginSecret, productionConfigError } from '../lib/wallets.js';
 import { displayBalance, openPaywallBeforeSummarize } from '../lib/display-balance.js';
 
@@ -1083,7 +1083,9 @@ test('a credit is deducted only after a successful summary', async () => {
   await withApp({ stripe: mockStripe({}), summarize: summarizeFn }, async (base) => {
     const walletId = newId();
     const fail = await summarize(base, walletId, summaryText);
-    assert.equal(fail.status, 502);
+    assert.equal(fail.status, 503);
+    assert.equal(fail.body.error, 'summary_failed');
+    assert.equal(fail.body.message, SUMMARY_UNAVAILABLE);
     assert.equal(fail.body.balance, 2);
     assert.equal((await getWallet(base, walletId)).body.exists, true);
 
@@ -1110,7 +1112,7 @@ test('a timed-out summary refunds the reserved credit', async () => {
   }, async (base) => {
     const walletId = newId();
     const res = await summarize(base, walletId);
-    assert.equal(res.status, 504);
+    assert.equal(res.status, 503);
     assert.equal(res.body.error, 'summary_timeout');
     assert.equal(res.body.message, SUMMARY_UNAVAILABLE);
     assert.equal(res.body.balance, 2);
@@ -2435,3 +2437,71 @@ test('rapporten, artikelen, jurisprudentie and scriptie share the above-fold pac
     assert.match(html, /"@type":\s*"FAQPage"/);
   }
 });
+
+test('the default summary model is a live OpenRouter model, not the retired google/gemini-2.5-flash', () => {
+  if (process.env.OPENROUTER_MODEL) return;
+  assert.equal(SUMMARY_MODEL, 'google/gemini-2.5-flash-lite');
+  assert.notEqual(SUMMARY_MODEL, 'google/gemini-2.5-flash');
+});
+
+test('summarizeWithOpenRouter sends the configured model and keeps the upstream status for the log', async () => {
+  let sentModel = '';
+  await assert.rejects(
+    summarizeWithOpenRouter('brontekst', 'test-key', {
+      fetch: async (_url, init) => {
+        sentModel = JSON.parse(init.body).model;
+        return {
+          ok: false,
+          status: 404,
+          json: async () => ({ error: { message: 'No endpoints found for google/gemini-2.5-flash.', code: 404 } }),
+        };
+      },
+    }),
+    (err) => {
+      assert.equal(err.message, 'openrouter_404');
+      assert.equal(err.status, 502);
+      assert.equal(err.upstreamStatus, 404);
+      assert.match(err.upstreamMessage, /No endpoints found/);
+      assert.equal(err.public, undefined);
+      return true;
+    },
+  );
+  assert.equal(sentModel, SUMMARY_MODEL);
+});
+
+test('an upstream model failure answers JSON 503 with the status and message in the log, and refunds the credit', async () => {
+  const logs = [];
+  const original = console.error;
+  console.error = (...args) => { logs.push(args); };
+  const summarizeFn = async () => {
+    const err = new Error('openrouter_404');
+    err.status = 502;
+    err.upstreamStatus = 404;
+    err.upstreamMessage = 'No endpoints found for google/gemini-2.5-flash.';
+    throw err;
+  };
+  try {
+    await withApp({ stripe: mockStripe({}), summarize: summarizeFn }, async (base) => {
+      const walletId = newId();
+      const res = await fetch(`${base}/api/summarize`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-wallet-id': walletId },
+        body: JSON.stringify({ walletId, text: summaryText }),
+      });
+      assert.match(res.headers.get('content-type') || '', /application\/json/);
+      const body = await res.json();
+      assert.equal(res.status, 503);
+      assert.equal(body.error, 'summary_failed');
+      assert.equal(body.message, SUMMARY_UNAVAILABLE);
+      assert.equal(body.balance, 2);
+    });
+  } finally {
+    console.error = original;
+  }
+  const entry = logs.find((args) => args[0] === 'summarize failed');
+  assert.ok(entry, 'summarize failure is logged');
+  assert.equal(entry[1].upstream_status, 404);
+  assert.match(entry[1].upstream_message, /No endpoints found/);
+  assert.equal(JSON.stringify(logs).includes('test-key'), false);
+});
+
