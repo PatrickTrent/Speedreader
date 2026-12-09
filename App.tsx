@@ -46,7 +46,7 @@ import {
 } from "./lib/paste-text.js";
 import { SUMMARY_CHAR_LIMIT, SUMMARY_MIN_WORDS, SUMMARY_TOO_SHORT, summaryWordBudget, summaryWordCount } from "./lib/summarize.js";
 import {
-  LOW_BALANCE_BUTTON,
+  POST_SUMMARY_BUY_BUTTON,
   LOW_BALANCE_OFFER,
   PRO_PURCHASE_LINE,
   STARTER_PURCHASE_LINE,
@@ -868,19 +868,19 @@ export default function App() {
                 {summaryOfferKind(credits) === 'low' && (
                   <div className="rounded-2xl border border-slate-600 bg-slate-900 p-5 space-y-4">
                     <p className="text-base text-white leading-relaxed">{LOW_BALANCE_OFFER}</p>
-                    <button
-                      type="button"
-                      onClick={() => handleStripePurchase('SMALL')}
-                      disabled={checkoutBusy}
-                      className="inline-flex items-center justify-center px-6 py-3 bg-red-500 hover:bg-red-600 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl font-black uppercase italic tracking-tighter transition"
-                    >
-                      {LOW_BALANCE_BUTTON}
-                    </button>
                   </div>
                 )}
                 {summaryOfferKind(credits) === 'quiet' && typeof credits === 'number' && (
                   <p className="text-sm text-slate-500 leading-relaxed">{quietCreditLine(credits)}</p>
                 )}
+                <button
+                  type="button"
+                  onClick={() => handleStripePurchase('SMALL')}
+                  disabled={checkoutBusy}
+                  className="inline-flex items-center justify-center px-6 py-3 bg-red-500 hover:bg-red-600 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl font-black uppercase italic tracking-tighter transition"
+                >
+                  {POST_SUMMARY_BUY_BUTTON}
+                </button>
               </section>
             )}
 
