@@ -2638,10 +2638,13 @@ test('read-long-pdf has an English above-the-fold Starter CTA block before the o
   assert.ok(heroEnd < pdf.indexOf('Open the reader', heroEnd), 'old hero buttons kept after the block');
   assert.ok(heroEnd < pdf.indexOf('Problem → solution'));
   assert.equal(pdf.split('href="/?buy=starter"').length - 1, 1);
-  for (const dutch of ['Koop 5 credits', 'Eerste samenvatting', 'incl. btw', 'gratis credits', 'beveiligde betaalpagina']) {
-    assert.ok(!block.includes(dutch), `Dutch copy in buy block: ${dutch}`);
+  const italic = '<p class="text-slate-500 text-sm italic">Long PDF or case file: upload, one word at a time, no account.</p>';
+  assert.ok(hero.includes(italic), 'English italic line missing or markup changed');
+  assert.ok(hero.indexOf(italic) < blockStart, 'italic line sits above the buy block');
+  // Whole hero, including the italic line above the buy block, must be free of the Dutch copy.
+  for (const dutch of ['Koop 5 credits', 'Eerste samenvatting', 'incl. btw', 'gratis credits', 'beveiligde betaalpagina', 'Lange PDF of dossier', 'één woord tegelijk', 'geen account']) {
+    assert.ok(!hero.includes(dutch), `Dutch copy in hero: ${dutch}`);
   }
-  assert.ok(!hero.includes('Koop 5 credits'));
   const sitemap = fs.readFileSync(path.resolve('public/sitemap.xml'), 'utf8');
   assert.ok(sitemap.includes('https://speedreader.nl/read-long-pdf'));
 });
