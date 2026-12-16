@@ -2425,7 +2425,7 @@ test('GET /jurisprudentie-lezen is a 200 intent page with above-fold Starter CTA
 
 test('rapporten, artikelen, jurisprudentie and scriptie share the above-fold pack CTAs and pack-opening copy', () => {
   const sentence = 'De koopknoppen openen het gekozen pakket in de app: Starter met 5 credits of Pro met 50 credits.';
-  for (const page of ['rapporten-en-beleidsstukken-lezen', 'wetenschappelijke-artikelen', 'jurisprudentie-lezen', 'literatuuronderzoek-scriptie']) {
+  for (const page of ['rapporten-en-beleidsstukken-lezen', 'wetenschappelijke-artikelen', 'jurisprudentie-lezen', 'literatuuronderzoek-scriptie', 'read-long-pdf']) {
     const html = fs.readFileSync(path.resolve(`public/${page}/index.html`), 'utf8');
     assert.ok(html.includes('5 credits voor €0,99 (incl. btw), met iDEAL of kaart'), page);
     assert.ok(html.includes('Koop 5 credits'), page);
@@ -2618,4 +2618,22 @@ test('a timed-out summary writes a safe summarize failed log line', async () => 
   const entry = logs.find((line) => line.startsWith('summarize failed'));
   assert.ok(entry, 'timeout is logged');
   assert.match(entry, /error: 'summary_timeout'/);
+});
+
+test('read-long-pdf shows the same above-the-fold Starter block as wetenschappelijke-artikelen', () => {
+  const extract = (file) => {
+    const html = fs.readFileSync(path.resolve(file), 'utf8');
+    const start = html.indexOf('<p class="text-sm md:text-base text-slate-200 font-semibold leading-relaxed max-w-2xl">5 credits voor €0,99 (incl. btw)');
+    const endMarker = 'via de beveiligde betaalpagina van Stripe.</p>';
+    const end = html.indexOf(endMarker, start);
+    assert.ok(start > 0 && end > start, file);
+    return html.slice(start, end + endMarker.length);
+  };
+  const reference = extract('public/wetenschappelijke-artikelen/index.html');
+  assert.equal(extract('public/read-long-pdf/index.html'), reference);
+  const pdf = fs.readFileSync(path.resolve('public/read-long-pdf/index.html'), 'utf8');
+  assert.equal(pdf.split('href="/?buy=starter"').length - 1, 1);
+  assert.ok(pdf.indexOf('Koop 5 credits') < pdf.indexOf('Problem → solution'));
+  const sitemap = fs.readFileSync(path.resolve('public/sitemap.xml'), 'utf8');
+  assert.ok(sitemap.includes('https://speedreader.nl/read-long-pdf'));
 });
