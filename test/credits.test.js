@@ -2425,7 +2425,7 @@ test('GET /jurisprudentie-lezen is a 200 intent page with above-fold Starter CTA
 
 test('rapporten, artikelen, jurisprudentie and scriptie share the above-fold pack CTAs and pack-opening copy', () => {
   const sentence = 'De koopknoppen openen het gekozen pakket in de app: Starter met 5 credits of Pro met 50 credits.';
-  for (const page of ['rapporten-en-beleidsstukken-lezen', 'wetenschappelijke-artikelen', 'jurisprudentie-lezen', 'literatuuronderzoek-scriptie', 'read-long-pdf']) {
+  for (const page of ['rapporten-en-beleidsstukken-lezen', 'wetenschappelijke-artikelen', 'jurisprudentie-lezen', 'literatuuronderzoek-scriptie']) {
     const html = fs.readFileSync(path.resolve(`public/${page}/index.html`), 'utf8');
     assert.ok(html.includes('5 credits voor €0,99 (incl. btw), met iDEAL of kaart'), page);
     assert.ok(html.includes('Koop 5 credits'), page);
@@ -2620,20 +2620,28 @@ test('a timed-out summary writes a safe summarize failed log line', async () => 
   assert.match(entry, /error: 'summary_timeout'/);
 });
 
-test('read-long-pdf shows the same above-the-fold Starter block as wetenschappelijke-artikelen', () => {
-  const extract = (file) => {
-    const html = fs.readFileSync(path.resolve(file), 'utf8');
-    const start = html.indexOf('<p class="text-sm md:text-base text-slate-200 font-semibold leading-relaxed max-w-2xl">5 credits voor €0,99 (incl. btw)');
-    const endMarker = 'via de beveiligde betaalpagina van Stripe.</p>';
-    const end = html.indexOf(endMarker, start);
-    assert.ok(start > 0 && end > start, file);
-    return html.slice(start, end + endMarker.length);
-  };
-  const reference = extract('public/wetenschappelijke-artikelen/index.html');
-  assert.equal(extract('public/read-long-pdf/index.html'), reference);
+test('read-long-pdf has an English above-the-fold Starter CTA block before the old hero buttons', () => {
   const pdf = fs.readFileSync(path.resolve('public/read-long-pdf/index.html'), 'utf8');
+  assert.match(pdf, /<html lang="en"/);
+  const heroEnd = pdf.indexOf('<div class="flex flex-col sm:flex-row gap-3 pt-2">');
+  assert.ok(heroEnd > 0);
+  // Hero up to the old "Open the reader" / "AI summary" buttons.
+  const hero = pdf.slice(0, heroEnd);
+  const blockStart = hero.indexOf('5 credits for €0,99 (incl. VAT), with iDEAL or card. 50 credits €3,99 incl. VAT as Pro.');
+  assert.ok(blockStart > 0, 'English price line missing or not above the old buttons');
+  const block = hero.slice(blockStart);
+  assert.match(block, /<a href="\/\?buy=starter"[^>]*>\s*Buy Starter\s*<\/a>/);
+  assert.match(block, /<a href="\/\?buy=pro"[^>]*>\s*50 credits €3,99 incl\. VAT\s*<\/a>/);
+  assert.match(block, /<a href="\/#upload"[^>]*>\s*First summary\s*<\/a>/);
+  assert.ok(block.includes('2 free credits with your first summary, not when the page opens'));
+  assert.ok(block.includes('secure Stripe checkout'));
+  assert.ok(heroEnd < pdf.indexOf('Open the reader', heroEnd), 'old hero buttons kept after the block');
+  assert.ok(heroEnd < pdf.indexOf('Problem → solution'));
   assert.equal(pdf.split('href="/?buy=starter"').length - 1, 1);
-  assert.ok(pdf.indexOf('Koop 5 credits') < pdf.indexOf('Problem → solution'));
+  for (const dutch of ['Koop 5 credits', 'Eerste samenvatting', 'incl. btw', 'gratis credits', 'beveiligde betaalpagina']) {
+    assert.ok(!block.includes(dutch), `Dutch copy in buy block: ${dutch}`);
+  }
+  assert.ok(!hero.includes('Koop 5 credits'));
   const sitemap = fs.readFileSync(path.resolve('public/sitemap.xml'), 'utf8');
   assert.ok(sitemap.includes('https://speedreader.nl/read-long-pdf'));
 });
