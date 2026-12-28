@@ -22,6 +22,8 @@ const FORCED_DUTCH = [
   /Nederlandstalig/i,
   /\bin Dutch\b/i,
   /\banswer in Dutch\b/i,
+  /(?<!niet )naar het Nederlands\b/i,
+  /\b(?:into|to) Dutch\b/i,
 ];
 
 function assertFollowsSourceLanguage(label, content) {
@@ -84,3 +86,56 @@ for (const [label, doc, reply] of [
     assert.ok(sent.messages[1].content.endsWith(`Document: ${doc}`));
   });
 }
+
+test('a translate-into-Dutch instruction in the prompt is rejected', () => {
+  for (const bad of [
+    'Vertaal de samenvatting naar het Nederlands.',
+    'Vertaal het document naar het Nederlands.',
+    'Translate the summary into Dutch.',
+    'Translate to Dutch.',
+  ]) {
+    assert.throws(() => assertFollowsSourceLanguage('mutation', `${SUMMARY_SYSTEM} ${bad}`), `${bad} should fail`);
+  }
+  assert.doesNotThrow(() => assertFollowsSourceLanguage('system', SUMMARY_SYSTEM));
+  assert.ok(SUMMARY_SYSTEM.includes('Vertaal de samenvatting niet naar een andere taal.'));
+});
+
+const INTENT_PAGES = [
+  'wetenschappelijke-artikelen',
+  'literatuuronderzoek-scriptie',
+  'rapporten-en-beleidsstukken-lezen',
+  'studieboeken-tentamen',
+  'jurisprudentie-lezen',
+];
+const LANGUAGE_FOLLOWS_SOURCE =
+  'De AI-samenvatting volgt de taal van de brontekst: een Nederlandse tekst krijgt een Nederlandse samenvatting en een Engelse tekst een Engelse samenvatting. De samenvatting wordt niet automatisch vertaald.';
+
+test('intent pages say the summary follows the source language, in body and JSON-LD', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  for (const page of INTENT_PAGES) {
+    const html = fs.readFileSync(path.resolve(`public/${page}/index.html`), 'utf8');
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+    assert.ok(blocks.length >= 1, `${page}: JSON-LD missing`);
+    const parsed = blocks.map((m) => JSON.parse(m[1]));
+    const faq = parsed.find((d) => d['@type'] === 'FAQPage');
+    assert.ok(faq, `${page}: FAQPage JSON-LD missing`);
+    const body = html.replace(/<script[\s\S]*?<\/script>/g, '');
+    for (const old of [/in het Nederlands gevraagd/i, /in het Nederlands\b/i, /Engels in blijven staan/i]) {
+      assert.doesNotMatch(body, old, `${page}: old Dutch-summary claim in body ${old}`);
+      assert.doesNotMatch(JSON.stringify(parsed), old, `${page}: old Dutch-summary claim in JSON-LD ${old}`);
+    }
+    const inBody = body.split(LANGUAGE_FOLLOWS_SOURCE).length - 1;
+    const inLd = faq.mainEntity.filter((q) => String(q.acceptedAnswer?.text ?? '').includes(LANGUAGE_FOLLOWS_SOURCE)).length;
+    assert.equal(inBody, 2, `${page}: language explanation expected in steps and visible FAQ`);
+    assert.equal(inLd, 1, `${page}: language explanation expected in JSON-LD FAQ`);
+    // Visible FAQ answer and JSON-LD FAQ answer must say the same thing.
+    const visible = [...body.matchAll(/<p>(Vraag[\s\S]*?|Je neemt[\s\S]*?)<\/p>/g)].map((m) => m[1]);
+    for (const q of faq.mainEntity) {
+      const answer = q.acceptedAnswer?.text ?? '';
+      if (answer.includes(LANGUAGE_FOLLOWS_SOURCE)) {
+        assert.ok(visible.includes(answer), `${page}: JSON-LD FAQ answer differs from visible FAQ`);
+      }
+    }
+  }
+});
