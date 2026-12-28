@@ -215,7 +215,7 @@ test('buildSummaryPrompt keeps the model prompt and 35000 character cap', () => 
   const prompt = buildSummaryPrompt('x'.repeat(40000));
   assert.ok(prompt.endsWith(`Document: ${clipped}`));
   assert.equal(prompt.includes(`${clipped}x`), false);
-  assert.match(prompt, /Antwoord in het Nederlands\./);
+  assert.match(prompt, /Antwoord in dezelfde taal als de brontekst/);
   assert.match(prompt, /alleen feiten uit de bron/);
   assert.match(prompt, /geen nieuwe feiten/);
   assert.match(prompt, /innovatief/);
@@ -293,7 +293,7 @@ test('summarizeWithOpenRouter strips bold markers but keeps years and identifier
   assert.equal(summary.includes('**'), false);
   assert.match(system, /alleen feiten uit de bron/);
   assert.match(system, /zonder markdown/);
-  assert.match(system, /Antwoord in het Nederlands\./);
+  assert.match(system, /Antwoord in dezelfde taal als de brontekst/);
   assert.equal(system.includes('hoofdletters'), false);
 });
 
@@ -396,7 +396,7 @@ test('summarizeWithOpenRouter keeps mixed-case model output unchanged', async ()
   });
   assert.equal(summary, mixed);
   assert.notEqual(summary, summary.toUpperCase());
-  assert.match(sent.messages[1].content, /Antwoord in het Nederlands\./);
+  assert.match(sent.messages[1].content, /Antwoord in dezelfde taal als de brontekst/);
   assert.equal(sent.messages[0].content.includes('hoofdletters'), false);
 });
 
