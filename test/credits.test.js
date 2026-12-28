@@ -213,23 +213,23 @@ test('a wallet read that fails is an unknown balance and does not open the paywa
 test('buildSummaryPrompt keeps the model prompt and 35000 character cap', () => {
   const clipped = 'x'.repeat(SUMMARY_CHAR_LIMIT);
   const prompt = buildSummaryPrompt('x'.repeat(40000));
-  assert.ok(prompt.endsWith(`Document: ${clipped}`));
+  assert.ok(prompt.endsWith(`Source document:\n${clipped}`));
   assert.equal(prompt.includes(`${clipped}x`), false);
-  assert.match(prompt, /Antwoord in dezelfde taal als de brontekst/);
-  assert.match(prompt, /alleen feiten uit de bron/);
-  assert.match(prompt, /geen nieuwe feiten/);
-  assert.match(prompt, /innovatief/);
-  assert.match(prompt, /zonder markdown/);
+  assert.match(prompt, /in exactly the same language as the source document/);
+  assert.match(prompt, /only facts from the source/);
+  assert.match(prompt, /Do not invent new facts/);
+  assert.match(prompt, /innovative/);
+  assert.match(prompt, /without markdown/);
   assert.match(prompt, /\*\*/);
-  assert.match(prompt, /nooit langer dan de bron/);
-  assert.match(prompt, /een derde van de bronlengte/);
-  assert.match(prompt, /maximaal 600 woorden/);
-  assert.match(prompt, /hooguit 1 woord/);
-  assert.match(buildSummaryPrompt('woord '.repeat(150)), /hooguit 50 woorden/);
-  assert.match(buildSummaryPrompt('woord '.repeat(90)), /hooguit 30 woorden/);
-  assert.match(buildSummaryPrompt('woord '.repeat(3000)), /hooguit 600 woorden/);
+  assert.match(prompt, /never longer than the source/);
+  assert.match(prompt, /one third of the source length/);
+  assert.match(prompt, /at most 600 words/);
+  assert.match(prompt, /at most 1 word\b/);
+  assert.match(buildSummaryPrompt('woord '.repeat(150)), /at most 50 words/);
+  assert.match(buildSummaryPrompt('woord '.repeat(90)), /at most 30 words/);
+  assert.match(buildSummaryPrompt('woord '.repeat(3000)), /at most 600 words/);
   const tiny = buildSummaryPrompt('woord '.repeat(10));
-  const tinyBudget = Number(tiny.match(/hooguit (\d+) woord/)?.[1]);
+  const tinyBudget = Number(tiny.match(/Use at most (\d+) words?\b/)?.[1]);
   assert.ok(tinyBudget <= 10);
 });
 
@@ -291,9 +291,9 @@ test('summarizeWithOpenRouter strips bold markers but keeps years and identifier
     'tweede',
   ].join('\n'));
   assert.equal(summary.includes('**'), false);
-  assert.match(system, /alleen feiten uit de bron/);
-  assert.match(system, /zonder markdown/);
-  assert.match(system, /Antwoord in dezelfde taal als de brontekst/);
+  assert.match(system, /only facts from the source/);
+  assert.match(system, /without markdown/);
+  assert.match(system, /in exactly the same language as the source document/);
   assert.equal(system.includes('hoofdletters'), false);
 });
 
@@ -396,7 +396,7 @@ test('summarizeWithOpenRouter keeps mixed-case model output unchanged', async ()
   });
   assert.equal(summary, mixed);
   assert.notEqual(summary, summary.toUpperCase());
-  assert.match(sent.messages[1].content, /Antwoord in dezelfde taal als de brontekst/);
+  assert.match(sent.messages[1].content, /in exactly the same language as the source document/);
   assert.equal(sent.messages[0].content.includes('hoofdletters'), false);
 });
 

@@ -15,21 +15,26 @@ const EN_DOC = Array.from({ length: 40 }, (_, i) =>
   `In week ${i + 1} the council studied how residents use the new cycle route and which problems they experience along the way.`,
 ).join(' ');
 
-/** Hardcoded Dutch-output instructions that must not come back. */
+/** Hardcoded Dutch-output or translate-to-Dutch instructions that must not come back. */
 const FORCED_DUTCH = [
   /Antwoord in het Nederlands/i,
-  /(?<!antwoord dan )in het Nederlands\b/i,
+  /in het Nederlands\b/i,
   /Nederlandstalig/i,
   /\bin Dutch\b/i,
   /\banswer in Dutch\b/i,
-  /(?<!niet )naar het Nederlands\b/i,
+  /naar (?:het )?Nederlands\b/i,
   /\b(?:into|to) Dutch\b/i,
 ];
 
+/** The prompt itself must be written in English, so the model is not pulled towards Dutch. */
+const DUTCH_PROMPT_WORDS = /\b(?:Gebruik|samenvatting|brontekst|bron|woorden|woord|Antwoord|Vertaal|Nederlands|dezelfde|hooguit|platte|tekst|Taak|Vat)\b/;
+
 function assertFollowsSourceLanguage(label, content) {
   assert.ok(content.includes(SUMMARY_LANGUAGE_RULE), `${label}: language rule missing`);
-  assert.match(content, /dezelfde taal als de brontekst/, label);
-  assert.match(content, /brontekst Engels, antwoord dan in het Engels/, label);
+  assert.match(content, /in exactly the same language as the source document/, label);
+  assert.match(content, /never translate it/, label);
+  assert.match(content, /If the source document is English, the summary must be English\./, label);
+  assert.match(content, /If the source document is Dutch, the summary must be Dutch\./, label);
   for (const pattern of FORCED_DUTCH) {
     assert.doesNotMatch(content, pattern, `${label}: forced Dutch instruction ${pattern}`);
   }
@@ -38,12 +43,12 @@ function assertFollowsSourceLanguage(label, content) {
 function assertKeepsQualityRules(label, content) {
   assert.ok(content.includes(SUMMARY_RULES), `${label}: quality rules missing`);
   for (const rule of [
-    'alleen feiten uit de bron',
-    'Verzin geen nieuwe feiten',
-    'zonder markdown',
-    'nooit langer dan de bron',
-    'een derde van de bronlengte',
-    'maximaal 600 woorden',
+    'only facts from the source',
+    'Do not invent new facts',
+    'without markdown',
+    'never longer than the source',
+    'one third of the source length',
+    'at most 600 words',
   ]) {
     assert.ok(content.includes(rule), `${label}: missing rule "${rule}"`);
   }
@@ -52,12 +57,15 @@ function assertKeepsQualityRules(label, content) {
 test('built summary prompts ask for the language of the source, not Dutch', () => {
   assertFollowsSourceLanguage('system', SUMMARY_SYSTEM);
   assertKeepsQualityRules('system', SUMMARY_SYSTEM);
+  assert.doesNotMatch(SUMMARY_SYSTEM, DUTCH_PROMPT_WORDS, 'system: Dutch prompt wording');
+  assert.doesNotMatch(SUMMARY_RULES, DUTCH_PROMPT_WORDS, 'rules: Dutch prompt wording');
   for (const [label, doc] of [['nl', NL_DOC], ['en', EN_DOC]]) {
     const prompt = buildSummaryPrompt(doc);
     assertFollowsSourceLanguage(`user ${label}`, prompt);
     assertKeepsQualityRules(`user ${label}`, prompt);
-    assert.match(prompt, /Gebruik hooguit \d+ woord/, label);
-    assert.ok(prompt.endsWith(`Document: ${doc}`), `${label}: document appended unchanged`);
+    assert.match(prompt, /Use at most \d+ words?\b/, label);
+    assert.ok(prompt.endsWith(`Source document:\n${doc}`), `${label}: document appended unchanged`);
+    assert.doesNotMatch(prompt.slice(0, prompt.indexOf('Source document:\n')), DUTCH_PROMPT_WORDS, `${label}: Dutch prompt wording`);
   }
 });
 
@@ -83,7 +91,7 @@ for (const [label, doc, reply] of [
     assertFollowsSourceLanguage(`${label} payload user`, sent.messages[1].content);
     assertKeepsQualityRules(`${label} payload system`, sent.messages[0].content);
     assertKeepsQualityRules(`${label} payload user`, sent.messages[1].content);
-    assert.ok(sent.messages[1].content.endsWith(`Document: ${doc}`));
+    assert.ok(sent.messages[1].content.endsWith(`Source document:\n${doc}`));
   });
 }
 
@@ -93,11 +101,13 @@ test('a translate-into-Dutch instruction in the prompt is rejected', () => {
     'Vertaal het document naar het Nederlands.',
     'Translate the summary into Dutch.',
     'Translate to Dutch.',
+    'Vertaal de samenvatting naar Nederlands.',
+    'Schrijf de samenvatting in het Nederlands.',
   ]) {
     assert.throws(() => assertFollowsSourceLanguage('mutation', `${SUMMARY_SYSTEM} ${bad}`), `${bad} should fail`);
   }
   assert.doesNotThrow(() => assertFollowsSourceLanguage('system', SUMMARY_SYSTEM));
-  assert.ok(SUMMARY_SYSTEM.includes('Vertaal de samenvatting niet naar een andere taal.'));
+  assert.ok(SUMMARY_SYSTEM.includes('Write the summary in exactly the same language as the source document, and never translate it.'));
 });
 
 const INTENT_PAGES = [
