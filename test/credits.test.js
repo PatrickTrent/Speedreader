@@ -2619,3 +2619,32 @@ test('a timed-out summary writes a safe summarize failed log line', async () => 
   assert.ok(entry, 'timeout is logged');
   assert.match(entry, /error: 'summary_timeout'/);
 });
+
+test('read-long-pdf has an English above-the-fold Starter CTA block before the old hero buttons', () => {
+  const pdf = fs.readFileSync(path.resolve('public/read-long-pdf/index.html'), 'utf8');
+  assert.match(pdf, /<html lang="en"/);
+  const heroEnd = pdf.indexOf('<div class="flex flex-col sm:flex-row gap-3 pt-2">');
+  assert.ok(heroEnd > 0);
+  // Hero up to the old "Open the reader" / "AI summary" buttons.
+  const hero = pdf.slice(0, heroEnd);
+  const blockStart = hero.indexOf('5 credits for €0,99 (incl. VAT), with iDEAL or card. 50 credits €3,99 incl. VAT as Pro.');
+  assert.ok(blockStart > 0, 'English price line missing or not above the old buttons');
+  const block = hero.slice(blockStart);
+  assert.match(block, /<a href="\/\?buy=starter"[^>]*>\s*Buy Starter\s*<\/a>/);
+  assert.match(block, /<a href="\/\?buy=pro"[^>]*>\s*50 credits €3,99 incl\. VAT\s*<\/a>/);
+  assert.match(block, /<a href="\/#upload"[^>]*>\s*First summary\s*<\/a>/);
+  assert.ok(block.includes('2 free credits with your first summary, not when the page opens'));
+  assert.ok(block.includes('secure Stripe checkout'));
+  assert.ok(heroEnd < pdf.indexOf('Open the reader', heroEnd), 'old hero buttons kept after the block');
+  assert.ok(heroEnd < pdf.indexOf('Problem → solution'));
+  assert.equal(pdf.split('href="/?buy=starter"').length - 1, 1);
+  const italic = '<p class="text-slate-500 text-sm italic">Long PDF or case file: upload, one word at a time, no account.</p>';
+  assert.ok(hero.includes(italic), 'English italic line missing or markup changed');
+  assert.ok(hero.indexOf(italic) < blockStart, 'italic line sits above the buy block');
+  // Whole hero, including the italic line above the buy block, must be free of the Dutch copy.
+  for (const dutch of ['Koop 5 credits', 'Eerste samenvatting', 'incl. btw', 'gratis credits', 'beveiligde betaalpagina', 'Lange PDF of dossier', 'één woord tegelijk', 'geen account']) {
+    assert.ok(!hero.includes(dutch), `Dutch copy in hero: ${dutch}`);
+  }
+  const sitemap = fs.readFileSync(path.resolve('public/sitemap.xml'), 'utf8');
+  assert.ok(sitemap.includes('https://speedreader.nl/read-long-pdf'));
+});
