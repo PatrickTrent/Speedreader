@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   LOW_BALANCE_BUTTON,
+  POST_SUMMARY_BUY_BUTTON,
   LOW_BALANCE_OFFER,
   PRO_PURCHASE_LINE,
   STARTER_PURCHASE_LINE,
@@ -57,7 +58,10 @@ test('the summary result shows the text, then the offer, and keeps event countin
   assert.ok(block.indexOf('{summaryResult}') < block.indexOf('{LOW_BALANCE_OFFER}'));
   assert.ok(block.includes("handleStripePurchase('SMALL')"));
   assert.equal(block.includes("handleStripePurchase('LARGE')"), false);
-  assert.ok(block.includes('{LOW_BALANCE_BUTTON}'));
+  assert.ok(block.includes('{POST_SUMMARY_BUY_BUTTON}'));
+  assert.equal(block.includes('{LOW_BALANCE_BUTTON}'), false);
+  assert.equal(block.split("handleStripePurchase('SMALL')").length - 1, 1);
+  assert.equal(POST_SUMMARY_BUY_BUTTON, '5 credits voor €0,99 (incl. btw)');
   assert.ok(block.includes('quietCreditLine(credits)'));
   assert.equal(block.includes('fixed'), false);
   assert.equal(block.includes('absolute'), false);
