@@ -2,21 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { FREE_CREDITS, FREE_WALLETS_PER_IP } from '../lib/wallets.js';
+import { FREE_CREDITS } from '../lib/wallets.js';
 
 const read = (file) => fs.readFileSync(path.resolve(file), 'utf8');
 
 test('literatuuronderzoek-scriptie explains free credits and packs near the price CTAs and in the FAQ', () => {
   const html = read('public/literatuuronderzoek-scriptie/index.html');
   assert.equal(FREE_CREDITS, 2);
-  assert.equal(FREE_WALLETS_PER_IP, 5);
   const http = read('lib/http.js');
   assert.match(http, /\[priceIds\.SMALL\]: 5/);
   assert.match(http, /\[priceIds\.LARGE\]: 50/);
   assert.match(http, /STRIPE_AMOUNT_STARTER \|\| 99/);
   assert.match(http, /STRIPE_AMOUNT_PRO \|\| 399/);
 
-  const free = `Een nieuwe browser krijgt ${FREE_CREDITS} gratis credits bij de eerste samenvatting, niet bij het openen. Per netwerk is dat hooguit vijf keer in 24 uur.`;
+  const free = `Een nieuwe browser krijgt ${FREE_CREDITS} gratis credits bij de eerste samenvatting, niet bij het openen.`;
+  for (const pattern of [/vijf keer/i, /5 keer/i, /24 uur/i, /per netwerk/i]) {
+    assert.doesNotMatch(html, pattern, `network limit must not appear on the page: ${pattern}`);
+  }
   const checkCredits = (label, text) => {
     assert.ok(text.includes('Eén AI-samenvatting kost 1 credit.'), `${label}: cost per summary`);
     assert.ok(text.includes(free), `${label}: free credits`);
