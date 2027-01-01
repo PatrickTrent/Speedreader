@@ -27,7 +27,7 @@ import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { extractRawText } from "mammoth/mammoth.browser.js";
 import { COMPANY_LINE } from "./lib/company.js";
 import { scrollToLocationHash } from "./lib/hash-scroll.js";
-import { displayBalance, openPaywallBeforeSummarize } from "./lib/display-balance.js";
+import { creditLabel, displayBalance, openPaywallBeforeSummarize } from "./lib/display-balance.js";
 import { documentKind, hasTextLayer } from "./lib/upload-file.js";
 import {
   PASTE_BUTTON_LABEL,
@@ -260,7 +260,7 @@ const Header: React.FC<{ credits: number | null; onBuyCredits: () => void; payme
     <div className="flex items-center gap-2 md:gap-4">
        <div className="flex items-center gap-2 bg-amber-500/10 border border-amber-500/20 px-3 py-1.5 md:px-4 md:py-2 rounded-full shadow-[0_0_15px_rgba(245,158,11,0.05)]">
         <Coins size={14} className="text-amber-400 animate-pulse" />
-        <span className="text-amber-400 font-black text-[10px] md:text-xs uppercase">{credits === null ? '…' : credits} Credits</span>
+        <span className="text-amber-400 font-black text-[10px] md:text-xs uppercase">{creditLabel(credits)}</span>
       </div>
        <button 
         onClick={onBuyCredits}
@@ -739,7 +739,7 @@ export default function App() {
             </div>
 
             <div id="upload" className="scroll-mt-28 bg-slate-900/50 border border-slate-800 p-6 md:p-8 rounded-[3rem] shadow-2xl relative overflow-hidden group/box">
-              <div className="absolute top-0 right-0 p-4 opacity-10 group-hover/box:opacity-30 transition"><BrainCircuit size={80} /></div>
+              <div aria-hidden="true" className="absolute top-0 right-0 p-4 opacity-10 group-hover/box:opacity-30 transition pointer-events-none"><BrainCircuit size={80} /></div>
               
               {!rawText ? (
                 <div className="space-y-6">
@@ -804,7 +804,7 @@ export default function App() {
                       <div className="text-xs font-black uppercase tracking-tighter truncate text-slate-200">{fileName}</div>
                       <div className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">{stats?.wordCount} woorden gedetecteerd</div>
                     </div>
-                    <button onClick={resetReader} className="text-slate-500 hover:text-white text-sm px-2 transition">✕</button>
+                    <button onClick={resetReader} className="relative z-10 text-slate-500 hover:text-white text-sm px-2 transition">✕</button>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
